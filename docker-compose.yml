@@ -1,0 +1,110 @@
+services:
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: redpanda
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+    ports:
+      - "9092:9092"
+      - "9644:9644"
+
+  email-worker:
+    build:
+      context: .
+      dockerfile: ./docker/email-worker/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      MESSAGE_DATABASE_URL: "postgresql+psycopg2://postgres:Welcome5$@173.208.240.50:6542/DigiNotifications"
+    command: ["python", "-m", "messageengine.consumer.email.email_worker"]
+    depends_on:
+      - redpanda
+
+  whatsapp-worker:
+    build:
+      context: .
+      dockerfile: ./docker/whatsapp-worker/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      MESSAGE_DATABASE_URL: "postgresql+psycopg2://postgres:Welcome5$@173.208.240.50:6542/DigiNotifications"
+    command: ["python", "-m", "messageengine.consumer.whatsapp.whatsapp_worker"]
+    depends_on:
+      - redpanda
+
+  telegram-worker:
+    build:
+      context: .
+      dockerfile: ./docker/telegram-worker/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      MESSAGE_DATABASE_URL: "postgresql+psycopg2://postgres:Welcome5$@173.208.240.50:6542/DigiNotifications"
+    command: ["python", "-m", "messageengine.consumer.telegram.telegram_worker"]
+    depends_on:
+      - redpanda
+
+  status-worker:
+    build:
+      context: .
+      dockerfile: ./docker/status-updater/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      MESSAGE_DATABASE_URL: "postgresql+psycopg2://postgres:Welcome5$@173.208.240.50:6542/DigiNotifications"
+    command: ["python", "-m", "messageengine.consumer.triggerstatus.status_updater"]
+    depends_on:
+      - redpanda 
+
+  datadisemination-worker:
+    build:
+      context: .
+      dockerfile: ./docker/datadisemination/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      MESSAGE_DATABASE_URL: "postgresql+psycopg2://postgres:Welcome5$@173.208.240.50:6542/DigiNotifications"
+    command: ["python", "-m", "messageengine.consumer.triggerstatus.datadesimination"]
+    depends_on:
+      - redpanda     
+
+  main:
+    build: .
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      DATABASE_URL: "postgresql+psycopg2://postgres:Welcome6$@173.208.240.98:6541/SaaSDB"
+    ports:
+      - "8008:8008"
+    depends_on:
+      - redpanda
+    restart: unless-stopped  
+
+  redis:
+    image: redis:alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    
+  celery-worker:
+    build:
+      context: .
+      dockerfile: ./docker/celery-worker/Dockerfile
+    command: celery -A producer.celery_app worker --loglevel=info
+    restart: unless-stopped
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: ./docker/celery-worker/Dockerfile
+    command: celery -A producer.celery_app beat --loglevel=info
+    restart: unless-stopped
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
